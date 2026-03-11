@@ -2,5 +2,12 @@
 
 from app.services.health import health_check
 from app.services.student import StudentService
+from app.services.question import QuestionService
+from app.services.user_session import UserSessionService
 
-__all__ = ["health_check", "StudentService"]
+__all__ = [
+    "health_check",
+    "StudentService",
+    "QuestionService",
+    "UserSessionService",
+]

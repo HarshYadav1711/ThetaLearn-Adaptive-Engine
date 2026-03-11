@@ -43,10 +43,20 @@ app/
 
 See `.env.example` for required variables (`MONGODB_URI`, `MONGODB_DB_NAME`, etc.).
 
+## Seeding the question bank
+
+With MongoDB running, seed GRE-style questions (Algebra, Geometry, Vocabulary, Logical reasoning):
+
+```bash
+python -m db.seed_questions
+```
+
 ## API
 
 - **Health**: `GET /health` — liveness/readiness.
-- **Students**: `POST /api/v1/students`, `GET /api/v1/students/{id}` — create and fetch student/session for adaptive testing.
+- **Students**: `POST /api/v1/students`, `GET /api/v1/students/{id}`.
+- **Questions**: `GET /api/v1/questions`, `GET /api/v1/questions?topic=Algebra`, `GET /api/v1/questions/{id}`.
+- **Sessions**: `POST /api/v1/sessions`, `GET /api/v1/sessions/{id}`, `PATCH /api/v1/sessions/{id}`.
 
 ## License
 

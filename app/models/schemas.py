@@ -1,9 +1,8 @@
 """Pydantic schemas for API request/response and validation."""
 
 from datetime import datetime
-from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # --- Common ---
@@ -31,17 +30,83 @@ class StudentResponse(BaseModel):
     id: str
     external_id: str | None = None
     created_at: datetime
-    # Ability estimate placeholder for adaptive engine (not implemented yet)
     ability_estimate: float | None = None
 
     model_config = {"from_attributes": True}
 
 
-# --- Questions (item bank for 1D adaptive testing) ---
+# --- Questions ---
+
+
+class QuestionBase(BaseModel):
+    """Shared question fields for create and response."""
+
+    question_text: str = Field(..., min_length=1)
+    options: list[str] = Field(..., min_length=2)
+    correct_answer: str = Field(...)
+    difficulty: float = Field(..., ge=0.1, le=1.0, description="Difficulty from 0.1 (easiest) to 1.0 (hardest)")
+    topic: str = Field(..., min_length=1)
+    tags: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def correct_answer_in_options(self) -> "QuestionBase":
+        if self.correct_answer not in self.options:
+            raise ValueError("correct_answer must be one of the options")
+        return self
+
+
+class QuestionCreate(QuestionBase):
+    """Payload to create a new question (no id or created_at)."""
+
+    pass
+
+
+class Question(QuestionBase):
+    """Question as stored and returned from the database."""
+
+    id: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+# --- User sessions (adaptive testing session state) ---
+
+
+class UserSessionCreate(BaseModel):
+    """Payload to create a new user session."""
+
+    session_id: str | None = Field(default=None, description="Optional external session id; generated if omitted")
+
+
+class UserSession(BaseModel):
+    """User session state for adaptive testing."""
+
+    id: str
+    session_id: str
+    ability_score: float = Field(default=0.5, ge=0.0, le=1.0)
+    questions_answered: list[str] = Field(default_factory=list, description="Question ids in order answered")
+    current_question: str | None = Field(default=None, description="Current question id if in progress")
+    completed: bool = Field(default=False)
+    started_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class UserSessionUpdate(BaseModel):
+    """Partial update for user session (only provided fields)."""
+
+    ability_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    questions_answered: list[str] | None = None
+    current_question: str | None = None
+    completed: bool | None = None
+
+
+# --- Legacy / engine (item bank for 1D adaptive testing) ---
 
 
 class QuestionItem(BaseModel):
-    """Single question as used by the adaptive engine."""
+    """Single question as used by the adaptive engine (e.g. logit scale)."""
 
     id: str
     difficulty: float = Field(..., ge=-5.0, le=5.0, description="Item difficulty (e.g. logit scale)")

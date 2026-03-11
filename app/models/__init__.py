@@ -4,14 +4,24 @@ from app.models.schemas import (
     HealthResponse,
     StudentCreate,
     StudentResponse,
+    QuestionCreate,
+    Question,
     QuestionItem,
     QuestionBankItem,
+    UserSessionCreate,
+    UserSession,
+    UserSessionUpdate,
 )
 
 __all__ = [
     "HealthResponse",
     "StudentCreate",
     "StudentResponse",
+    "QuestionCreate",
+    "Question",
     "QuestionItem",
     "QuestionBankItem",
+    "UserSessionCreate",
+    "UserSession",
+    "UserSessionUpdate",
 ]
