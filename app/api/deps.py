@@ -1,5 +1,6 @@
 """FastAPI dependency injection."""
 
+from app.services.adaptive_session import AdaptiveSessionService
 from app.services.question import QuestionService
 from app.services.student import StudentService
 from app.services.user_session import UserSessionService
@@ -18,3 +19,8 @@ def get_question_service() -> QuestionService:
 def get_user_session_service() -> UserSessionService:
     """Return a UserSessionService instance."""
     return UserSessionService()
+
+
+def get_adaptive_session_service() -> AdaptiveSessionService:
+    """Return an AdaptiveSessionService instance."""
+    return AdaptiveSessionService()

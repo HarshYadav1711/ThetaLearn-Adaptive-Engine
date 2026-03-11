@@ -102,6 +102,58 @@ class UserSessionUpdate(BaseModel):
     completed: bool | None = None
 
 
+# --- Adaptive engine API schemas ---
+
+
+class StartSessionRequest(BaseModel):
+    """Request body for starting a new adaptive session."""
+
+    session_id: str | None = Field(
+        default=None,
+        description="Optional external session identifier. If omitted, one is generated.",
+    )
+
+
+class AdaptiveQuestionEnvelope(BaseModel):
+    """Wrapper for a question returned by the adaptive engine."""
+
+    question: Question | None
+    completed: bool = Field(
+        default=False,
+        description="True if the session has no remaining questions.",
+    )
+
+
+class StartSessionResponse(AdaptiveQuestionEnvelope):
+    """Response returned when starting a session."""
+
+    session_id: str
+    ability_score: float
+
+
+class NextQuestionResponse(AdaptiveQuestionEnvelope):
+    """Response returned when requesting the next question."""
+
+    session_id: str
+    ability_score: float
+
+
+class SubmitAnswerRequest(BaseModel):
+    """Payload for submitting an answer to a question."""
+
+    session_id: str
+    question_id: str
+    selected_answer: str
+
+
+class SubmitAnswerResponse(AdaptiveQuestionEnvelope):
+    """Response after submitting an answer, including next question if any."""
+
+    session_id: str
+    correctness: bool
+    ability_score: float
+
+
 # --- Legacy / engine (item bank for 1D adaptive testing) ---
 
 
