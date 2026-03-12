@@ -1,13 +1,20 @@
-"""Simplified 1D adaptive testing engine using an IRT-inspired heuristic.
+"""Simplified 1D adaptive testing engine using a Rasch-style IRT model.
 
 This module is deliberately small and explainable. It keeps ability scores in the
-closed interval [0.1, 1.0] and selects questions whose difficulty is closest to
-current ability.
+closed interval [0.1, 1.0] and:
+
+- models the probability of a correct response with the Rasch function
+  P(correct) = 1 / (1 + exp(-(theta - difficulty)))
+- updates ability based on the difference between observed outcome and expected
+  probability
+- selects the next question whose difficulty is closest to current ability,
+  ignoring already answered items.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import exp
 from typing import Iterable, Sequence
 
 from app.models.schemas import Question
@@ -51,37 +58,49 @@ class AdaptiveEngine:
         question_difficulty: float,
         is_correct: bool,
     ) -> AbilityState:
-        """Update ability using a small, difficulty-aware step.
+        """Update ability using a Rasch-style probability and error signal.
 
-        Heuristic:
-        - The step size is largest when the question difficulty is close to the
-          current ability and shrinks as they are farther apart.
-        - Correct answers move the ability toward the question's difficulty.
-        - Incorrect answers move the ability away from the question's difficulty.
+        We use the one-parameter logistic (Rasch) model:
+
+            P(correct | theta, b) = 1 / (1 + exp(-(theta - b)))
+
+        where ``theta`` is the learner's ability and ``b`` is item difficulty.
+
+        After observing an outcome (correct=1, incorrect=0), we update using
+        a simple gradient-style rule:
+
+            theta_new = theta + learning_rate * (outcome - P(correct))
+
+        This moves ability up when the learner performs better than expected
+        and down when they perform worse than expected. The updated value is
+        then clamped back into [MIN_ABILITY, MAX_ABILITY].
         """
 
         theta = current.theta
         difficulty = self._clamp(question_difficulty, self.MIN_ABILITY, self.MAX_ABILITY)
 
-        distance = abs(theta - difficulty)
-        discrimination = 1.0 - min(distance, 0.9)
+        # 1. Compute Rasch probability of a correct response at current theta.
+        p_correct = 1.0 / (1.0 + exp(-(theta - difficulty)))
 
-        base_step = 0.08
-        step = base_step * discrimination
+        # 2. Convert outcome to {0, 1} and compute error signal.
+        outcome = 1.0 if is_correct else 0.0
+        error = outcome - p_correct
 
-        if is_correct:
-            direction = 1.0 if difficulty >= theta else 0.7
-            new_theta = theta + step * direction
-        else:
-            direction = 1.0 if difficulty <= theta else 0.7
-            new_theta = theta - step * direction
+        # 3. Apply a small learning rate so ability changes gradually.
+        learning_rate = 0.25
+        new_theta = theta + learning_rate * error
 
+        # 4. Clamp to the valid ability range.
         clamped = self._clamp(new_theta, self.MIN_ABILITY, self.MAX_ABILITY)
+
         logger.debug(
             "adaptive_ability_updated",
             old_theta=theta,
             question_difficulty=difficulty,
             is_correct=is_correct,
+            p_correct=p_correct,
+            outcome=outcome,
+            error=error,
             new_theta=clamped,
         )
         return AbilityState(theta=clamped)
