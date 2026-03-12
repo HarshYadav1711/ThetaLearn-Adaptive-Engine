@@ -1,63 +1,142 @@
-# ThetaLearn Adaptive Engine
+## Project Overview
 
-AI-driven 1D adaptive testing prototype. Questions are selected dynamically based on a student's estimated ability.
+ThetaLearn Adaptive Engine is a backend service for AI-driven diagnostic and practice testing.  
+It runs a 1D adaptive testing loop that estimates a student's ability in real time and selects GRE‑style questions whose difficulty is best matched to that ability. The system can also generate short, targeted study plans based on a learner’s weaknesses.
 
-## Tech stack
-
+Tech stack:
 - **Python** 3.11+
-- **FastAPI** — API layer
-- **MongoDB** — persistence (pymongo)
-- **Pydantic** — validation and settings
+- **FastAPI** — HTTP API surface
+- **MongoDB** (via `pymongo`) — question bank and session state
+- **Pydantic** — schemas and validation
+- **Optional OpenAI** — AI-powered study plan generation
 
-## Project structure
+## System Architecture
 
-```
-app/
-  api/          # HTTP endpoints and route handlers
-  core/         # Config, app bootstrap
-  services/     # Business logic
-  models/       # Pydantic and domain models
-  db/           # MongoDB connection and data access
-  utils/        # Logging, errors, helpers
-```
+- **FastAPI API layer (`app/api`)**  
+  Exposes REST endpoints for health checks, students, questions, sessions, adaptive testing, and study plans. Each router is thin and delegates to service classes.
 
-## Setup
+- **Adaptive engine (`app/core/adaptive_engine.py`)**  
+  Implements a simplified Item Response Theory (IRT)-inspired algorithm. It maintains a scalar ability score θ in \[0.1, 1.0\], updates θ after every answer, and selects the next question whose difficulty is closest to θ.
 
-1. Create a virtual environment and install dependencies:
+- **MongoDB data layer (`app/db`, `app/services/question.py`, `app/services/user_session.py`)**  
+  Stores:
+  - Question bank (text, options, correct answer, difficulty, topic, tags).
+  - User sessions (session id, ability score, questions already answered, current question, completion flag).
+  All persistence access goes through service classes for clean separation.
+
+- **AI insights module (`app/services/study_plan_service.py`)**  
+  Generates 3‑step study plans from ability, missed topics, and difficulty reached.  
+  - By default uses a heuristic, rule-based provider (no external calls).  
+  - If `OPENAI_API_KEY` is configured and the `openai` package is installed, it can switch to an OpenAI‑compatible provider that calls chat completions.
+
+## Adaptive Algorithm
+
+- **Ability estimation**
+  - Each session has an ability score θ in \[0.1, 1.0\]; new sessions start at **θ = 0.5**.
+  - After each answer, θ is updated by a small step that depends on:
+    - Whether the answer was correct.
+    - The distance between θ and the question’s difficulty.
+  - Correct answers move θ toward the item’s difficulty (slightly more if the item is harder than θ).  
+    Incorrect answers move θ downward (penalizing missed easy questions more strongly).  
+  - Ability is always clamped to the valid range \[0.1, 1.0\].
+
+- **Question selection**
+  - The engine considers all questions in the bank that have **not** yet been administered in the session.
+  - It chooses the question whose `difficulty` is **closest to current θ**.  
+  - If no unseen questions remain, the session is marked as completed and no further question is returned.
+
+This yields a simple, explainable form of computerized adaptive testing: as the learner answers correctly, questions become harder; if they struggle, the engine backs off toward easier items.
+
+## Running the Project
+
+1. **Create and activate a virtual environment**
 
    ```bash
    python -m venv .venv
-   .venv\Scripts\activate   # Windows
+   # Windows
+   .venv\Scripts\activate
+   ```
+
+2. **Install dependencies**
+
+   ```bash
    pip install -r requirements.txt
    ```
 
-2. Copy `.env.example` to `.env` and set values (e.g. `MONGODB_URI`).
+3. **Configure environment**
 
-3. Run the API:
+   Copy `.env.example` to `.env` and edit as needed:
+
+   ```bash
+   copy .env.example .env   # Windows
+   ```
+
+   Key settings:
+   - `MONGODB_URI` — e.g. `mongodb://localhost:27017`
+   - `MONGODB_DB_NAME` — e.g. `theta_learn`
+   - Optional: `OPENAI_API_KEY` for LLM‑backed study plans
+
+4. **Seed the question bank**
+
+   Ensure MongoDB is running, then:
+
+   ```bash
+   python -m db.seed_questions
+   ```
+
+   This loads 20+ GRE‑style questions spanning Algebra, Geometry, Vocabulary, and Logical reasoning.
+
+5. **Run the server**
 
    ```bash
    uvicorn app.main:app --reload
    ```
 
-## Environment variables
+   - Swagger UI: `http://localhost:8000/docs`  
+   - ReDoc: `http://localhost:8000/redoc`
 
-See `.env.example` for required variables (`MONGODB_URI`, `MONGODB_DB_NAME`, etc.).
+## API Endpoints
 
-## Seeding the question bank
+Base path: `/api/v1` unless noted otherwise.
 
-With MongoDB running, seed GRE-style questions (Algebra, Geometry, Vocabulary, Logical reasoning):
+- **Health**
+  - `GET /health` — liveness/readiness probe.
 
-```bash
-python -m db.seed_questions
-```
+- **Students**
+  - `POST /api/v1/students` — create a student record.
+  - `GET /api/v1/students/{id}` — fetch a student by id.
 
-## API
+- **Questions**
+  - `GET /api/v1/questions` — list questions (optionally filtered):
+    - Query params: `topic`, `min_difficulty`, `max_difficulty`, `limit`.
+  - `GET /api/v1/questions/{id}` — fetch a specific question.
 
-- **Health**: `GET /health` — liveness/readiness.
-- **Students**: `POST /api/v1/students`, `GET /api/v1/students/{id}`.
-- **Questions**: `GET /api/v1/questions`, `GET /api/v1/questions?topic=Algebra`, `GET /api/v1/questions/{id}`.
-- **Sessions**: `POST /api/v1/sessions`, `GET /api/v1/sessions/{id}`, `PATCH /api/v1/sessions/{id}`.
+- **Sessions (generic)**
+  - `POST /api/v1/sessions` — create a raw session (without adaptive flow).
+  - `GET /api/v1/sessions/{id}` — get session state.
+  - `PATCH /api/v1/sessions/{id}` — partially update session fields.
 
-## License
+- **Adaptive testing workflow**
+  - `POST /api/v1/start-session`  
+    - Body: `{ "session_id"?: string }` (optional external id).  
+    - Creates an adaptive session, initializes θ = 0.5, selects the first question, and returns:
+      - `session_id`, `ability_score`, `question`, `completed`.
+  - `GET /api/v1/next-question/{session_id}`  
+    - Returns the next adaptive question for the session:
+      - `session_id`, `ability_score`, `question`, `completed`.
+  - `POST /api/v1/submit-answer`  
+    - Body: `{ "session_id": string, "question_id": string, "selected_answer": string }`.  
+    - Validates that the question belongs to this session and was not already answered.  
+    - Updates ability, appends the question to `questions_answered`, selects the next question, and returns:
+      - `session_id`, `correctness`, `ability_score`, `question`, `completed`.
 
-Proprietary.
+All endpoints use Pydantic models for request/response validation and a shared `AppError` handler for structured JSON errors.
+
+## AI Usage Log
+
+AI tools were used to accelerate:
+- **Architecture scaffolding**: generating an initial FastAPI project layout, configuration, logging setup, and database layer with clean separation of concerns.
+- **Adaptive engine design**: drafting and iterating on the IRT‑inspired ability update heuristic and question selection strategy, while keeping the code readable and explainable.
+- **Content seeding and study plans**: producing realistic GRE‑style questions and a heuristic study‑plan generator, plus an optional OpenAI integration for richer study recommendations.
+
+All AI‑generated code and content were reviewed and adjusted for clarity, safety, and alignment with production backend practices.
