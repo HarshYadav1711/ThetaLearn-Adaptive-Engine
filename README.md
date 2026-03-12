@@ -29,6 +29,30 @@ Tech stack:
   - By default uses a heuristic, rule-based provider (no external calls).  
   - If `OPENAI_API_KEY` is configured and the `openai` package is installed, it can switch to an OpenAI‑compatible provider that calls chat completions.
 
+### High-level data flow
+
+```text
+Client (web / app)
+        |
+        v
+FastAPI backend (app.main / app.api)
+        |
+        v
+Adaptive engine (ability update + question selection)
+        |
+        v
+MongoDB question bank & session store
+        |
+        v
+AI study plan generator (heuristic or OpenAI-backed)
+```
+
+1. The **client** calls FastAPI endpoints to start sessions, fetch questions, and submit answers.
+2. The **FastAPI backend** uses services to update session state and delegate to the adaptive engine.
+3. The **adaptive engine** reads the current ability, selects the next question based on difficulty, and updates ability after each response.
+4. The **MongoDB layer** persists questions, sessions, and ability history so progress can be analyzed later.
+5. The **AI study plan generator** consumes ability scores, mistakes, and difficulty reached to produce a 3‑step follow‑up study plan.
+
 ## Adaptive Algorithm
 
 - **Ability estimation**
