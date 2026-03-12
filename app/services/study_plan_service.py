@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import List, Sequence
+from typing import Dict, List, Mapping, Sequence
 
 from app.utils.logging import get_logger
+from app.services.weakness_analyzer import analyze_weaknesses
 
 logger = get_logger(__name__)
 
@@ -23,6 +24,8 @@ class StudyPlanInput:
     ability_score: float  # 0.1–1.0
     incorrect_topics: Sequence[str]
     max_difficulty_reached: float  # 0.1–1.0
+    topic_accuracy: Mapping[str, float] | None = None
+    weak_topics: Sequence[str] | None = None
 
 
 @dataclass(slots=True)
@@ -45,7 +48,10 @@ class HeuristicStudyPlanProvider(StudyPlanProvider):
     """Default, fully local provider that does not require any API key."""
 
     def generate(self, data: StudyPlanInput) -> List[StudyPlanStep]:
-        topics = list(dict.fromkeys(t.strip() for t in data.incorrect_topics if t.strip()))
+        # Prefer analyzer-derived weak topics when available; otherwise fall
+        # back to the raw incorrect_topics list.
+        source_topics = data.weak_topics if data.weak_topics is not None else data.incorrect_topics
+        topics = list(dict.fromkeys(t.strip() for t in source_topics if t.strip()))
         primary_topic = topics[0] if topics else "core skills"
         difficulty_band = self._difficulty_band(data.ability_score)
 
@@ -128,13 +134,22 @@ class OpenAIStudyPlanProvider(StudyPlanProvider):
             return HeuristicStudyPlanProvider().generate(data)
 
         client = OpenAI(api_key=self._api_key)
-        topics_str = ", ".join(data.incorrect_topics) if data.incorrect_topics else "no specific topics"
+        weak_topics = data.weak_topics if data.weak_topics is not None else data.incorrect_topics
+        topics_str = ", ".join(weak_topics) if weak_topics else "no specific topics"
+
+        topic_accuracy_lines: List[str] = []
+        if data.topic_accuracy:
+            for topic, acc in sorted(data.topic_accuracy.items()):
+                topic_accuracy_lines.append(f"  - {topic}: {acc:.2f}")
+        topic_accuracy_block = "\n".join(topic_accuracy_lines) if topic_accuracy_lines else "  (not available)"
 
         prompt = (
-            "You are an expert GRE tutor. Generate a concise 3-step study plan.\n\n"
+            "You are an expert SAT/GRE tutor. Generate a concise 3-step study plan.\n\n"
             f"- Ability score (0.1–1.0): {data.ability_score:.2f}\n"
-            f"- Topics answered incorrectly: {topics_str}\n"
-            f"- Highest difficulty reached (0.1–1.0): {data.max_difficulty_reached:.2f}\n\n"
+            f"- Highest difficulty reached (0.1–1.0): {data.max_difficulty_reached:.2f}\n"
+            f"- Weak topics (accuracy < 0.60): {topics_str}\n"
+            "- Topic accuracy by topic:\n"
+            f"{topic_accuracy_block}\n\n"
             "Return exactly 3 numbered steps. Each step should have a short title "
             "followed by a colon and then a 1–2 sentence description.\n"
             "Example format:\n"
@@ -209,13 +224,45 @@ class StudyPlanService:
         ability_score: float,
         incorrect_topics: Sequence[str],
         max_difficulty_reached: float,
+        topic_accuracy: Mapping[str, float] | None = None,
+        weak_topics: Sequence[str] | None = None,
     ) -> List[StudyPlanStep]:
-        """Generate a 3-step plan using the configured provider."""
+        """Generate a 3-step plan using the configured provider.
+
+        This method can be driven by either raw incorrect_topics or by
+        analyzer-derived ``topic_accuracy`` and ``weak_topics``.
+        """
 
         data = StudyPlanInput(
             ability_score=ability_score,
             incorrect_topics=incorrect_topics,
             max_difficulty_reached=max_difficulty_reached,
+            topic_accuracy=topic_accuracy,
+            weak_topics=weak_topics,
         )
         return self._provider.generate(data)
 
+    def generate_plan_from_responses(
+        self,
+        ability_score: float,
+        responses: Sequence[Mapping[str, object]],
+        max_difficulty_reached: float,
+    ) -> List[StudyPlanStep]:
+        """Convenience helper: derive weaknesses from responses then generate a plan.
+
+        Uses the weakness analyzer to compute per-topic accuracy and weak topics,
+        then passes that structured information to the underlying provider (LLM
+        or heuristic).
+        """
+
+        analysis = analyze_weaknesses(responses)
+        topic_accuracy: Dict[str, float] = analysis["topic_accuracy"]
+        weak_topics: List[str] = analysis["weak_topics"]
+
+        return self.generate_plan(
+            ability_score=ability_score,
+            incorrect_topics=weak_topics,
+            max_difficulty_reached=max_difficulty_reached,
+            topic_accuracy=topic_accuracy,
+            weak_topics=weak_topics,
+        )

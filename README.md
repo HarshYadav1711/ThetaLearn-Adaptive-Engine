@@ -1,7 +1,12 @@
 ## Project Overview
 
-ThetaLearn Adaptive Engine is a backend service for AI-driven diagnostic and practice testing.  
-It runs a 1D adaptive testing loop that estimates a student's ability in real time and selects GRE‑style questions whose difficulty is best matched to that ability. The system can also generate short, targeted study plans based on a learner’s weaknesses.
+ThetaLearn is a prototype adaptive diagnostic engine
+that dynamically estimates student ability and selects
+questions using a simplified Item Response Theory model.
+
+The system demonstrates how personalized learning
+platforms can identify knowledge gaps and generate
+targeted study recommendations.
 
 Tech stack:
 - **Python** 3.11+
