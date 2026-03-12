@@ -100,14 +100,24 @@ class AdaptiveEngine:
             administered_ids: Question ids that have already been shown.
         """
 
+        # 1. Filter out any questions that have already been administered in
+        # this session. This guarantees we never repeat items.
         administered = set(administered_ids)
         candidates = [q for q in questions if q.id not in administered]
         if not candidates:
             logger.debug("adaptive_no_candidates", theta=ability.theta)
             return None
 
+        # 2. Rank remaining questions by absolute distance from the learner's
+        # current ability. 3. Select the closest match, using question id as a
+        # secondary sort key to keep selection deterministic when there are
+        # ties in distance.
         target = ability.theta
-        selected = min(candidates, key=lambda q: abs(q.difficulty - target))
+        ranked = sorted(
+            candidates,
+            key=lambda q: (abs(q.difficulty - target), q.id),
+        )
+        selected = ranked[0]
         logger.debug(
             "adaptive_question_selected",
             theta=target,
