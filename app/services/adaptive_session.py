@@ -12,6 +12,7 @@ from app.models.schemas import (
     SubmitAnswerResponse,
     UserSessionCreate,
     UserSessionUpdate,
+    AbilityHistoryEntry,
 )
 from app.services.question import QuestionService
 from app.services.user_session import UserSessionService
@@ -89,6 +90,17 @@ class AdaptiveSessionService:
         if question.id not in answered_ids:
             answered_ids.append(question.id)
 
+        history = list(session.ability_history)
+        history.append(
+            AbilityHistoryEntry(
+                question_id=question.id,
+                ability_before=ability_before.theta,
+                ability_after=ability_after.theta,
+                difficulty=question.difficulty,
+                correctness=correctness,
+            )
+        )
+
         next_question, completed = self._select_and_assign_next_question(
             session_id=session.id,
             ability=ability_after,
@@ -98,6 +110,7 @@ class AdaptiveSessionService:
         update = UserSessionUpdate(
             ability_score=ability_after.theta,
             questions_answered=answered_ids,
+            ability_history=history,
             current_question=next_question.id if next_question else None,
             completed=completed,
         )

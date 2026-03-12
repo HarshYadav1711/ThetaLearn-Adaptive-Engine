@@ -73,6 +73,16 @@ class Question(QuestionBase):
 # --- User sessions (adaptive testing session state) ---
 
 
+class AbilityHistoryEntry(BaseModel):
+    """Single step in ability progression within a session."""
+
+    question_id: str
+    ability_before: float
+    ability_after: float
+    difficulty: float
+    correctness: bool
+
+
 class UserSessionCreate(BaseModel):
     """Payload to create a new user session."""
 
@@ -86,6 +96,10 @@ class UserSession(BaseModel):
     session_id: str
     ability_score: float = Field(default=0.5, ge=0.0, le=1.0)
     questions_answered: list[str] = Field(default_factory=list, description="Question ids in order answered")
+    ability_history: list[AbilityHistoryEntry] = Field(
+        default_factory=list,
+        description="Timeline of ability updates for each answered question.",
+    )
     current_question: str | None = Field(default=None, description="Current question id if in progress")
     completed: bool = Field(default=False)
     started_at: datetime
@@ -98,6 +112,7 @@ class UserSessionUpdate(BaseModel):
 
     ability_score: float | None = Field(default=None, ge=0.0, le=1.0)
     questions_answered: list[str] | None = None
+    ability_history: list[AbilityHistoryEntry] | None = None
     current_question: str | None = None
     completed: bool | None = None
 

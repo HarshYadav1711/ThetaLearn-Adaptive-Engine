@@ -32,6 +32,7 @@ class UserSessionService:
             "session_id": session_id,
             "ability_score": 0.5,
             "questions_answered": [],
+            "ability_history": [],
             "current_question": None,
             "completed": False,
             "started_at": now,
@@ -70,6 +71,8 @@ class UserSessionService:
             update["ability_score"] = payload.ability_score
         if payload.questions_answered is not None:
             update["questions_answered"] = payload.questions_answered
+        if payload.ability_history is not None:
+            update["ability_history"] = [entry.model_dump() for entry in payload.ability_history]
         if payload.current_question is not None:
             update["current_question"] = payload.current_question
         if payload.completed is not None:
@@ -94,6 +97,7 @@ class UserSessionService:
             session_id=doc["session_id"],
             ability_score=doc.get("ability_score", 0.5),
             questions_answered=doc.get("questions_answered", []),
+            ability_history=doc.get("ability_history", []),
             current_question=doc.get("current_question"),
             completed=doc.get("completed", False),
             started_at=doc["started_at"],
